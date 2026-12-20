@@ -20,12 +20,12 @@ class Noise {
 
     noise(x, y) {
         // Mimicing the geography of the American southwest, the noise function generates valleys, buttes, and mesas.
-        let ridged = Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10);
+        let ridged = Math.abs(Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10));
         let added = 0;
         for (let i = 0; i < 3; i++) {
             added += (this._warpedPerlin(x * (i + 1), y * (i + 1)) * (0.5 / (i + 1)) + 0.5);
         }
-        if (Math.abs(x) < 0.5) {
+        if (Math.abs(x) < 1) {
             ridged = 0;
             added *= Math.abs(x)+0.01;
         }
