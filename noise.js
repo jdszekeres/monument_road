@@ -20,13 +20,14 @@ class Noise {
 
     noise(x, y) {
         // Mimicing the geography of the American southwest, the noise function generates valleys, buttes, and mesas.
-        const ridged = Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10);
+        let ridged = Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10);
         let added = 0;
         for (let i = 0; i < 3; i++) {
             added += (this._warpedPerlin(x * (i + 1), y * (i + 1)) * (0.5 / (i + 1)) + 0.5);
         }
         if (Math.abs(x) < 0.5) {
-            added /= 2;
+            ridged = 0;
+            added *= Math.abs(x)+0.01;
         }
         return ridged > 1 ? ridged : 0 +  1.5 * (added);
     }
@@ -118,10 +119,18 @@ class Noise {
         return result;
     }
 
-    color(z) {
-        if (Math.abs(z) < 0.1) return { r: 0, g: 0, b: 0 }; //Asphalt road
-        if (z < 1.5) return { r: 190 / 255, g: 121 / 255, b: 69 / 255 }; //Brown dirt
-        return { r: 148 / 255, g: 65 / 255, b: 52 / 255 }; //monument valley red rock
+    color(x, y, z) {
+        let color = { r: 0, g: 0, b: 0 };
+        // Determine the base color based on the z value
+        if (Math.abs(z) < 0.1) color = { r: 0, g: 0, b: 0 }; //Asphalt road
+        if (z < 1.5) color = { r: 190 / 255, g: 121 / 255, b: 69 / 255 }; //Brown dirt
+        else color = { r: 148 / 255, g: 65 / 255, b: 52 / 255 }; //monument valley red rock
+        // vary color slightly based on x and y to avoid uniformity
+        const variation = (this._perlin(x * 0.1, y * 0.1) + 1) / 2 * 0.5;
+        color.r = Math.min(1, Math.max(0, color.r + variation));
+        color.g = Math.min(1, Math.max(0, color.g + variation));
+        color.b = Math.min(1, Math.max(0, color.b + variation));
+        return color;
     }
 }
 
