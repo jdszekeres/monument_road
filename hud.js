@@ -3,7 +3,8 @@ import { xScale, yScale, zScale } from './config.js';
 function drawSpeedometer(hudCanvas, hudCtx, speed) {
     //draw HUD
 
-    const maxSpeed = 100; // km/h, for the speedometer scale
+    speed = speed * 0.6213712; //convert kph to mph for the speedometer
+    const maxSpeed = 65; // mph, for the speedometer scale
 
     const centerX = hudCanvas.width / 2 + 100 + 25;
     const centerY = hudCanvas.height - 100 - 50;
@@ -35,12 +36,12 @@ function drawSpeedometer(hudCanvas, hudCtx, speed) {
     hudCtx.fillStyle = '#000000';
 
     // center text below the speedometer
-    const text = `${Math.abs(speed.toFixed(0))} km/h`;
+    const text = `${Math.abs(speed.toFixed(0))} mph`;
     const textWidth = hudCtx.measureText(text).width;
-    hudCtx.fillText(`${Math.abs(speed.toFixed(0))} km/h`, centerX - textWidth / 2, centerY + 40);
+    hudCtx.fillText(text, centerX - textWidth / 2, centerY + 40);
 
 
-    const n = 10;
+    const n = 65 / 5;
     for (let i = 0; i <= n; i++) {
         const tickAngle = Math.PI - (i / n) * Math.PI;
         const tickLength = 10;
@@ -213,11 +214,12 @@ function drawMiniMap(hudCanvas, hudCtx, carPos, heading, noise, distance) {
     hudCtx.font = '20px Arial';
     hudCtx.fillStyle = '#000000';
 
-    const text = `${distance.toFixed(2)} km`;
+    const text = `${(distance * 0.621371).toFixed(2)} miles`;
     const textWidth = hudCtx.measureText(text).width;
-    hudCtx.fillText(`${distance.toFixed(2)} km`, centerX - textWidth / 2, centerY + 30);
+    hudCtx.fillText(text, centerX - textWidth / 2, centerY + 30);
 
-    const heightText = `${zScale(noise.noise(xScale(carPos.x), yScale(carPos.z)) / 3.28).toFixed(0)} m • ${((((-heading * 180) / Math.PI) % 360 + 360) % 360).toFixed(0)}°`;
+    const feet = zScale(noise.noise(xScale(carPos.x), yScale(carPos.z))) + 5564; // add 5564 feet to account for the elevation of Monument Valley
+    const heightText = `${feet.toFixed(0)} ft • ${((((-heading * 180) / Math.PI) % 360 + 360) % 360).toFixed(0)}°`;
     const heightTextWidth = hudCtx.measureText(heightText).width;
     hudCtx.fillText(heightText, centerX - heightTextWidth / 2, centerY + 50);
 }
