@@ -83,10 +83,7 @@ class Noise {
 
     onRoad(x, y) {
         // Generate a network of roads based on when perlin noise is below a threshold.
-        const xWarp = this._perlin(x * 0.5 + 100.3, 0) * 0.5 + this._perlin(x * 1.7 + 50.7, 0) * 0.3;
-        const yWarp = this._perlin(y * 0.3 + 200.1, 0) * 0.5 + this._perlin(y * 1.3 + 150.7, 0) * 0.3;
-        const val = this._perlin(xWarp * 0.5 + 100.3, yWarp * 0.5 + 100.3) * 0.5 + this._perlin(xWarp * 1.7 + 50.7, yWarp * 1.7 + 50.7) * 0.3;
-        return Math.abs(val) < this.roadHalfWidth || (Math.abs(val) < this.valleyHalfWidth && Math.abs(x) < 0.1);
+        return Math.abs(x) < this.roadHalfWidth;
     }
 
     _smoothstep(edge0, edge1, v) {

@@ -307,7 +307,7 @@ renderer.setAnimationLoop((timestamp) => {
         speed += 9.81 * avgNormal.y * (avgNormal.x * forward.x + avgNormal.z * forward.z) * delta;
 
         // chase camera: follows yaw only, so it doesn't tilt with the car
-        cameraOffset.set(0, 5, -20).applyAxisAngle(UP, heading);
+        cameraOffset.set(0, 5, -(Math.max(20, Math.sqrt(Math.abs(speed)) * 5))).applyAxisAngle(UP, heading);
         camera.position.copy(car.position).add(cameraOffset);
         // never let the camera dip below the ground
         camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 2);
