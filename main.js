@@ -2,6 +2,10 @@ import * as THREE from 'three';
 
 import { loadCarModel, isWheelMesh } from './car.js';
 import { loadShrubbery, getVariants } from './shrubbery.js';
+import { Noise } from './noise.js';
+import { drawSpeedometer, drawMiniMap } from './hud.js';
+import { xScale, yScale, zScale } from './config.js';
+
 
 const width = window.innerWidth;
 const height = window.innerHeight;
@@ -22,10 +26,10 @@ function getWheelBoxes(car) {
     return wheelBoxes;
 }
 
-const heightScale = 100; // Scale factor for terrain height
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x7EC0EE);
+scene.fog = new THREE.Fog(0x7EC0EE, 1400, 2600); // hides the edge of the loaded terrain, which can be 2560 away
 
 const camera = new THREE.PerspectiveCamera(45, width / height, 1, 20000);
 
@@ -49,12 +53,12 @@ const size = 10, segs = 128;
 const chunkSize = size * segs;                  // world units per chunk side
 const cell = chunkSize / (segs - 1);            // distance between vertices
 const half = chunkSize / 2;
-const VIEW = 1;                                 // chunks kept loaded in each direction around the car
+const VIEW = 2;                                 // chunks kept loaded in each direction around the car
 const chunks = new Map();                       // "cx,cz" -> Group holding that chunk's terrain and shrubs
 
 // height of a terrain vertex; every chunk samples the same world-space grid, so their edges line up
 function terrainY(x, z) {
-    return noise.noise(x / 1000, z / 1000) * heightScale;
+    return zScale(noise.noise(xScale(x), yScale(z)));
 }
 
 const bump = new THREE.TextureLoader().load('assets/bump.jpg');
@@ -91,7 +95,7 @@ function terrainNormal(x, z, out) {
 }
 
 const area = chunkSize ** 2;
-const shrubDensity = 0.00005; // shrubs per world unit^2
+const shrubDensity = 0.0005; // shrubs per world unit^2
 const numShrubs = Math.floor(area * shrubDensity); // per chunk
 
 function buildChunk(cx, cz) {
@@ -103,14 +107,25 @@ function buildChunk(cx, cz) {
     const pos = geometry.attributes.position;
     const normal = geometry.attributes.normal;
     const colors = []; // Color the terrain based on height
+
+    // sample each height once, with a one-vertex border so edge normals can see past the chunk
+    const stride = segs + 2;
+    const heights = new Float32Array(stride * stride);
+    for (let r = 0; r < stride; r++) {
+        for (let c = 0; c < stride; c++) {
+            heights[r * stride + c] = terrainY(ox - half + (c - 1) * cell, oz - half + (r - 1) * cell);
+        }
+    }
+
     for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + ox, z = pos.getZ(i) + oz; // world position
-        const y = terrainY(x, z);
+        const h = (Math.floor(i / segs) + 1) * stride + (i % segs) + 1; // this vertex in heights
+        const y = heights[h];
         pos.setY(i, y);
         // normals from the height function instead of computeVertexNormals(),
         // so the lighting doesn't show a seam where two chunks meet
-        normal.setXYZ(i, terrainY(x - cell, z) - terrainY(x + cell, z), 2 * cell, terrainY(x, z - cell) - terrainY(x, z + cell));
-        const color = noise.color(x, y / heightScale, z); // Normalize height to [0, 1]
+        normal.setXYZ(i, heights[h - 1] - heights[h + 1], 2 * cell, heights[h - stride] - heights[h + stride]);
+        const color = noise.color(xScale(x), yScale(z), y); // noise-space x/z, world height
         colors.push(color.r, color.g, color.b);
     }
     geometry.normalizeNormals();
@@ -126,6 +141,7 @@ function buildChunk(cx, cz) {
     for (let i = 0; i < numShrubs; i++) {
         const x = shrubbery._random() * chunkSize - half + ox;
         const z = shrubbery._random() * chunkSize - half + oz;
+        if (noise.onRoad(xScale(x)) || noise.onRidge(xScale(x), yScale(z))) continue; // keep the road and cliffs clear
         const variant = Math.floor(shrubbery._random() * getVariants());
         placementsByVariant[variant].push({
             x, y: groundHeight(x, z), z,
@@ -133,7 +149,9 @@ function buildChunk(cx, cz) {
             scale: shrubbery._random() * 0.5 + 0.75,
         });
     }
-    placementsByVariant.forEach((list, variant) => loadShrubbery(chunk, variant, list, half));
+    const shrubs = new THREE.Group();
+    chunk.add(shrubs);
+    placementsByVariant.forEach((list, variant) => loadShrubbery(shrubs, variant, list, half));
 
     scene.add(chunk);
     return chunk;
@@ -154,7 +172,9 @@ function updateChunks(px, pz, maxBuilds) {
     // one ring of slack, so driving back and forth over a border doesn't rebuild chunks
     for (const [key, chunk] of chunks) {
         const [cx, cz] = key.split(',').map(Number);
-        if (Math.abs(cx - ccx) > VIEW + 1 || Math.abs(cz - ccz) > VIEW + 1) {
+        const dist = Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz)); // in chunks
+        chunk.children[1].visible = dist <= 1; // shrubs further out are a few pixels but millions of triangles
+        if (dist > VIEW + 1) {
             scene.remove(chunk);
             chunk.children[0].geometry.dispose();
             chunk.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
@@ -173,15 +193,14 @@ loadCarModel(scene, 'assets/zarooq+sand+racer.glb', new THREE.Vector3(0, carStar
 
 let keyPress = {};
 
-document.addEventListener('keydown', (event) => {
-    keyPress[event.key] = true;
-});
-document.addEventListener('keyup', (event) => {
-    keyPress[event.key] = false;
-});
+const normKey = (e) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+window.addEventListener('keydown', (e) => { keyPress[normKey(e)] = true; });
+window.addEventListener('keyup',   (e) => { keyPress[normKey(e)] = false; });
+// clear everything if the window loses focus, so keys can't stick on alt-tab
+window.addEventListener('blur', () => { for (const k in keyPress) keyPress[k] = false; });
 
 const ACCEL = 40;      // units/s^2
-const TURN_RATE = .1; // rad/s
+const TURN_RATE = 1; // rad/s
 const FRICTION = 0.5;  // fraction of speed kept after 1 second
 
 let speed = 0;
@@ -208,10 +227,8 @@ hudCanvas.height = height;
 hudCanvas.style = 'position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1000;';
 const hudCtx = hudCanvas.getContext('2d');
 
-const centerX = hudCanvas.width / 2;
-const centerY = hudCanvas.height - 100 - 50;
+let distanceTraveled = 0;
 
-const maxSpeed = 100; // km/h, for the speedometer scale
 
 document.body.appendChild(hudCanvas);
 
@@ -228,8 +245,8 @@ renderer.setAnimationLoop((timestamp) => {
         }
 
         // throttle / brake
-        if (keyPress['w'] || keyPress['arrowup']) speed += ACCEL * delta;
-        if (keyPress['s'] || keyPress['arrowdown']) speed -= ACCEL * delta;
+        if (keyPress['w'] || keyPress['ArrowUp']) speed += ACCEL * delta;
+        if (keyPress['s'] || keyPress['ArrowDown']) speed -= ACCEL * delta;
 
         if (keyPress['Shift']) {
             speed *= Math.pow(FRICTION, (delta/1.6));
@@ -237,12 +254,14 @@ renderer.setAnimationLoop((timestamp) => {
             speed *= Math.pow(FRICTION, delta);
         }
 
+        distanceTraveled += Math.abs(speed * delta);
+
 
         // steering: scales with speed but is capped, so it works at low speed
         // and doesn't spin the car at high speed (reverses when backing up)
         const steer = TURN_RATE * THREE.MathUtils.clamp(speed / 10, -1, 1);
-        if (keyPress['a'] || keyPress['arrowleft']) heading += steer * delta;
-        if (keyPress['d'] || keyPress['arrowright']) heading -= steer * delta;
+        if (keyPress['a'] || keyPress['ArrowLeft']) heading += steer * delta;
+        if (keyPress['d'] || keyPress['ArrowRight']) heading -= steer * delta;
 
         // move horizontally along the heading (yaw only, no tilt)
         forward.set(Math.sin(heading), 0, Math.cos(heading));
@@ -271,6 +290,8 @@ renderer.setAnimationLoop((timestamp) => {
         targetQ.copy(tiltQ).multiply(yawQ);
         car.quaternion.slerp(targetQ, 1 - Math.pow(0.001, delta)); // smooth
 
+        
+
         // put the origin on the ground, then shift so the lowest wheel just touches it
         // (lift can be negative if the model's origin sits above the wheels)
         car.position.y = groundHeight(car.position.x, car.position.z);
@@ -281,72 +302,27 @@ renderer.setAnimationLoop((timestamp) => {
         }
         if (isFinite(lift)) car.position.y += lift;
 
+        //decelrate car based on slope
+        // Gravity accelerates the car downhill along its heading.
+        speed += 9.81 * avgNormal.y * (avgNormal.x * forward.x + avgNormal.z * forward.z) * delta;
+
         // chase camera: follows yaw only, so it doesn't tilt with the car
         cameraOffset.set(0, 5, -20).applyAxisAngle(UP, heading);
         camera.position.copy(car.position).add(cameraOffset);
         // never let the camera dip below the ground
         camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 2);
         camera.lookAt(car.position);
+
+        hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+
+        drawSpeedometer(hudCanvas, hudCtx, speed);
+
+        // Distance is [km/hr] * [s], so divide by 3600 to get km
+
+        drawMiniMap(hudCanvas, hudCtx, car.position, heading, noise, distanceTraveled / 3600);
     }
     renderer.render(scene, camera);
 
-    //draw HUD
-    hudCtx.beginPath();
-    hudCtx.arc(centerX, centerY, 100, 0, 2 * Math.PI, false);
-    hudCtx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-    hudCtx.fill();
-    hudCtx.lineWidth = 5;
-    hudCtx.strokeStyle = '#000000';
-    hudCtx.stroke();
-
-    let needleAngle = (speed / maxSpeed) * Math.PI;
-
-    needleAngle = Math.PI - needleAngle;
-
-    const needleLength = 75;
-    const needleX = centerX + needleLength * Math.cos(needleAngle);
-    const needleY = centerY - needleLength * Math.sin(needleAngle);
-
-    hudCtx.beginPath();
-    hudCtx.moveTo(centerX, centerY);
-    hudCtx.lineTo(needleX, needleY);
-    hudCtx.lineWidth = 3;
-    hudCtx.strokeStyle = '#FF0000';
-    hudCtx.stroke();
-
-    hudCtx.font = '20px Arial';
-    hudCtx.fillStyle = '#000000';
-
-    // center text below the speedometer
-    const text = `${Math.abs(speed.toFixed(0))} km/h`;
-    const textWidth = hudCtx.measureText(text).width;
-    hudCtx.fillText(`${Math.abs(speed.toFixed(0))} km/h`, centerX - textWidth / 2, centerY + 40);
-
-
-    const n = 10;
-    for (let i = 0; i <= n; i++) {
-        const tickAngle = Math.PI - (i / n) * Math.PI;
-        const tickLength = 10;
-        const tickX1 = centerX + (100 - tickLength) * Math.cos(tickAngle);
-        const tickY1 = centerY - (100 - tickLength) * Math.sin(tickAngle);
-        const tickX2 = centerX + 100 * Math.cos(tickAngle);
-        const tickY2 = centerY - 100 * Math.sin(tickAngle);
-
-        hudCtx.beginPath();
-        hudCtx.moveTo(tickX1, tickY1);
-        hudCtx.lineTo(tickX2, tickY2);
-        hudCtx.lineWidth = 2;
-        hudCtx.strokeStyle = '#000000';
-        hudCtx.stroke();
-
-        // draw speed labels
-        const labelSpeed = (i / n) * maxSpeed;
-        const labelText = `${labelSpeed.toFixed(0)}`;
-        const labelWidth = hudCtx.measureText(labelText).width;
-        const labelX = centerX + (100 + 15) * Math.cos(tickAngle) - labelWidth / 2;
-        const labelY = centerY - (100 + 15) * Math.sin(tickAngle) + 5;
-
-        hudCtx.fillText(labelText, labelX, labelY);
-    }
+    
 
 });

@@ -1,13 +1,17 @@
 class Noise {
     seed = 0;
+    permutations = [];
 
-    _random = this._sfc32(this.seed, this.seed, this.seed, this.seed);
+    // All horizontal sizes are in noise units: 1 = 1000 world units (see config.js)
+    roadHalfWidth = 0.012;
+    valleyHalfWidth = 0.5;  // terrain is level at the road and reaches full relief this far out
+    butteScale = 0.9;       // size and spacing of the buttes (bigger = larger, further apart)
+    butteThreshold = .5;  // higher = fewer, smaller buttes
 
-    permutations = Array.from({length: 512}, () => Math.floor(this._random() * 256));
+    _random = () => 0;
 
-
-    constructor (seed) {
-        this.seed = seed;
+    constructor(seed = 0) {
+        this.setSeed(seed);
     }
 
     getSeed() {
@@ -15,25 +19,76 @@ class Noise {
     }
 
     setSeed(seed) {
+        // Build the permutation table here, after the seed is known. Class field
+        // initialisers run before the constructor body, so building it there
+        // always used seed 0, and setSeed() never changed the terrain.
         this.seed = seed;
+        this._random = this._sfc32(0x9E3779B9, 0x243F6A88, 0xB7E15162, seed | 0);
+        for (let i = 0; i < 15; i++) this._random(); // sfc32 needs a few calls to mix its state
+
+        // A real permutation of 0..255 (shuffled), repeated once so lookups up to 511 work.
+        const p = Array.from({ length: 256 }, (_, i) => i);
+        for (let i = 255; i > 0; i--) {
+            const j = Math.floor(this._random() * (i + 1));
+            [p[i], p[j]] = [p[j], p[i]];
+        }
+        this.permutations = p.concat(p);
     }
 
     noise(x, y) {
-        // Mimicing the geography of the American southwest, the noise function generates valleys, buttes, and mesas.
-        let ridged = Math.abs(Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10));
-        let added = 0;
-        for (let i = 0; i < 3; i++) {
-            added += (this._warpedPerlin(x * (i + 1), y * (i + 1)) * (0.5 / (i + 1)) + 0.5);
+        // Mimicking the geography of the American southwest: rolling desert floor and
+        const BASE_LEVEL = 4.5;
+        const BASE_RELIEF = 0.6;
+        const OCTAVES = 6;              // finest is ~30 world units; the mesh (10 per cell) can't show smaller
+
+        let base = 0, amp = BASE_RELIEF, freq = 1;
+        for (let i = 0; i < OCTAVES; i++) {
+            // Offset each octave so their lattices don't all line up at the origin.
+            base += this._perlin(x * freq + i * 31.7, y * freq + i * 17.3) * amp;
+            amp *= 0.45;
+            freq *= 2;
         }
-        if (Math.abs(x) < 1) {
-            ridged = 0;
-            added *= Math.abs(x)+0.01;
-        }
-        return ridged > 1 ? ridged : 0 +  1.5 * (added);
+
+        // Blend down to the road, which only rises and falls gently along its length.
+        const road = this._perlin(0.5, y * 0.4) * 0.3;
+        const valleyT = this._smoothstep(this.roadHalfWidth, this.valleyHalfWidth, Math.abs(x));
+        const ground = this._lerp(road, base, valleyT);
+
+        // Blend up to a level cap instead of adding height, so the tops stay flat.
+        const cap = 2.8 + this._perlin(x * 0.35 + 50.3, y * 0.35 + 80.9) * 1.2;
+        return BASE_LEVEL + this._lerp(ground, cap, this._butte(x, y));
     }
 
-    onRidge(x,y) {
-        return  Math.min(Math.pow(this._ridgedMultifractal(x, y) * 2, 16), 10) > 1;
+    // How much of a butte is at (x, y): 0 = desert floor, 1 = flat top. noise() and
+    // onRidge() both use this, so they always agree on where the buttes are.
+    _butte(x, y) {
+        const SCREE = 0.13, CLIFF = 0.05;   // widths of the two slopes, in noise value
+        const SCREE_HEIGHT = 0.3;           // fraction of the height below the cliff
+
+        const u = x / this.butteScale, v = y / this.butteScale;
+        const n = this._perlin(u + 13.7, v + 41.3)
+            + this._perlin(u * 3 + 7.1, v * 3 + 3.9) * 0.2     // ragged outline
+            + this._perlin(u * 9 + 5.3, v * 9 + 9.7) * 0.06;   // gullies in the walls
+
+        // Shrink buttes away near the road instead of slicing them off in a straight wall.
+        const clearing = 1 - this._smoothstep(0.1, this.valleyHalfWidth, Math.abs(x));
+        const e = n - this.butteThreshold - clearing;
+        return SCREE_HEIGHT * this._smoothstep(0, SCREE, e)
+            + (1 - SCREE_HEIGHT) * this._smoothstep(SCREE, SCREE + CLIFF, e);
+    }
+
+    onRidge(x, y) {
+        return this._butte(x, y) > 0.1;
+    }
+
+    onRoad(x, y) {
+        // Generate a network of roads based on when perlin noise is below a threshold.
+        return Math.abs(x) < this.roadHalfWidth;
+    }
+
+    _smoothstep(edge0, edge1, v) {
+        const t = Math.min(Math.max((v - edge0) / (edge1 - edge0), 0), 1);
+        return t * t * (3 - 2 * t);
     }
 
     _fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
@@ -51,13 +106,6 @@ class Noise {
         }
     }
 
-    _warpedPerlin(x, y) {
-        const warpFactor = 0.5; // Adjust this factor to control the amount of warping
-        const warpX = this._perlin(x * 0.1, y * 0.1) * warpFactor;
-        const warpY = this._perlin(x * 0.1 + 100, y * 0.1 + 100) * warpFactor;
-        return this._perlin(x + warpX, y + warpY);
-    }
-    
     _perlin(x,y) {
         const X = Math.floor(x) & 255, Y = Math.floor(y) & 255;
         x -= Math.floor(x); y -= Math.floor(y);
@@ -72,65 +120,25 @@ class Noise {
     }
 
 
-    // From https://amanpriyanshu.github.io/The-Mountains-of-Madness/
-    _ridgeFunction(noiseValue, offset) {
-        // Core ridged transformation: r = offset - |noise|
-        const ridged = offset - Math.abs(noiseValue);
-        const sharpened = ridged * ridged;
-        
-        // Invert to create upward-pointing ridges instead of downward valleys
-        return Math.max(0, 1.0 - sharpened);
-    }
-
-    _ridgedMultifractal(x, y) {
-        let result = 0;
-        let baseScale = 2.0; // Base scale for the noise function
-        let frequency = 1 / baseScale;
-        let amplitude = 1;
-        let weight = 1; // Multifractal weighting
-        let octaves = 6;
-        let offset = 1.4; // Ridge offset to control ridge sharpness
-        let lacunarity = 2.0; // Frequency multiplier for each octave
-        let gain = 0.5; // Amplitude multiplier for each octave
-        
-        for (let i = 0; i < octaves; i++) {
-            // Sample noise at current octave
-            const noiseValue = this._perlin(x * frequency, y * frequency);
-            
-            // Apply ridged transformation
-            let ridgedValue = this._ridgeFunction(noiseValue, offset);
-            
-            // Apply multifractal weighting (previous octave influences current)
-            ridgedValue *= weight;
-            
-            // Add to result with amplitude scaling
-            result += ridgedValue * amplitude;
-            
-            // Multifractal spectral weight accumulation
-            weight = Math.min(1.0, Math.max(0.0, ridgedValue * 1.5));
-            // Clamp weight to prevent runaway amplification in later octaves
-            weight = Math.pow(weight, 0.8);
-            
-            // Scale frequency and amplitude for next octave
-            frequency *= lacunarity;
-            amplitude *= gain;
-        }
-        
-        return result;
-    }
-
     color(x, y, z) {
-        let color = { r: 0, g: 0, b: 0 };
-        // Determine the base color based on the z value
-        if (Math.abs(z) < 0.1) color = { r: 0, g: 0, b: 0 }; //Asphalt road
-        if (z < 1.5) color = { r: 190 / 255, g: 121 / 255, b: 69 / 255 }; //Brown dirt
-        else color = { r: 148 / 255, g: 65 / 255, b: 52 / 255 }; //monument valley red rock
-        // vary color slightly based on x and y to avoid uniformity
-        const variation = (this._perlin(x * 0.1, y * 0.1) + 1) / 2 * 0.5;
-        color.r = Math.min(1, Math.max(0, color.r + variation));
-        color.g = Math.min(1, Math.max(0, color.g + variation));
-        color.b = Math.min(1, Math.max(0, color.b + variation));
+        let color;
+        if (this.onRoad(x, y)) color = { r: 30 / 255, g: 29 / 255, b: 28 / 255 }; //Asphalt road
+        else if (!this.onRidge(x, y)) color = { r: 200 / 255, g: 125 / 255, b: 75 / 255 }; //Brown dirt
+        else {
+            color = { r: 175 / 255, g: 78 / 255, b: 52 / 255 }; //monument valley red rock
+            const strata = 1 + 0.15 * Math.sin(z * 0.12) + 0.08 * Math.sin(z * 0.31); // level rock layers
+            color.r *= strata;
+            color.g *= strata;
+            color.b *= strata;
+        }
+        // vary brightness slightly based on x and y to avoid uniformity
+        const variation = 1 + this._perlin(x * 3, y * 3) * 0.15 + this._perlin(x * 17, y * 17) * 0.1;
+        color.r = Math.min(1, color.r * variation);
+        color.g = Math.min(1, color.g * variation);
+        color.b = Math.min(1, color.b * variation);
         return color;
     }
 }
 
+
+export { Noise };
