@@ -72,7 +72,7 @@ function terrainY(x, z) {
     return zScale(noise.noise(xScale(x), yScale(z)));
 }
 
-const bump = new THREE.TextureLoader().load('assets/bump.jpg');
+const bump = new THREE.TextureLoader().load('public/bump.jpg');
 bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
 bump.repeat.set(256, 256);
 bump.anisotropy = renderer.capabilities.getMaxAnisotropy(); // keeps it sharp at grazing angles
@@ -199,7 +199,7 @@ updateChunks(0, 0, Infinity); // build the starting area all at once
 
 //from https://www.cgtrader.com/items/3717069/download-page
 const carStartY = groundHeight(0, 0);
-loadCarModel(scene, 'assets/zarooq+sand+racer.glb', new THREE.Vector3(0, carStartY, 0), new THREE.Euler(0, 0, 0), new THREE.Vector3(1, 1, 1));
+loadCarModel(scene, 'public/zarooq+sand+racer.glb', new THREE.Vector3(0, carStartY, 0), new THREE.Euler(0, 0, 0), new THREE.Vector3(1, 1, 1));
 
 
 let keyPress = {};
@@ -249,17 +249,17 @@ const volumeControl = audioCtx.createGain();
 volumeControl.gain.setValueAtTime(0.1, audioCtx.currentTime);
 volumeControl.connect(audioCtx.destination);
 const noteSamples = [
-    [57, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_57_A.wav', import.meta.url)],
-    [60, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_60_C.wav', import.meta.url)],
-    [62, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_62_D.wav', import.meta.url)],
-    [64, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_64_E.wav', import.meta.url)],
-    [67, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_67_G.wav', import.meta.url)],
-    [69, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_69_a.wav', import.meta.url)],
-    [72, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_72_C.wav', import.meta.url)],
-    [74, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_74_D.wav', import.meta.url)],
-    [76, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_76_E.wav', import.meta.url)],
-    [79, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_79_G.wav', import.meta.url)],
-    [81, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_81_a.wav', import.meta.url)],
+    [57, new URL('./public/Cherry NAF CG Samples/CG_BHAm_57_A.wav', import.meta.url)],
+    [60, new URL('./public/Cherry NAF CG Samples/CG_BHAm_60_C.wav', import.meta.url)],
+    [62, new URL('./public/Cherry NAF CG Samples/CG_BHAm_62_D.wav', import.meta.url)],
+    [64, new URL('./public/Cherry NAF CG Samples/CG_BHAm_64_E.wav', import.meta.url)],
+    [67, new URL('./public/Cherry NAF CG Samples/CG_BHAm_67_G.wav', import.meta.url)],
+    [69, new URL('./public/Cherry NAF CG Samples/CG_BHAm_69_a.wav', import.meta.url)],
+    [72, new URL('./public/Cherry NAF CG Samples/CG_SPAm_72_C.wav', import.meta.url)],
+    [74, new URL('./public/Cherry NAF CG Samples/CG_SPAm_74_D.wav', import.meta.url)],
+    [76, new URL('./public/Cherry NAF CG Samples/CG_SPAm_76_E.wav', import.meta.url)],
+    [79, new URL('./public/Cherry NAF CG Samples/CG_SPAm_79_G.wav', import.meta.url)],
+    [81, new URL('./public/Cherry NAF CG Samples/CG_SPAm_81_a.wav', import.meta.url)],
 ];
 let loadedSamples = null;
 let requestedMidi = null;

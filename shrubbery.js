@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const variants = [
-    "assets/shrubbery/peony_GLB.glb", //from https://www.cgtrader.com/items/6171207/download-page
-    "assets/shrubbery/Tree+1.glb", // https://www.cgtrader.com/items/4485902/download-page
-    "assets/shrubbery/Rock001_LOD2.glb" // from https://www.cgtrader.com/items/3975005/download-page
+    "public/shrubbery/peony_GLB.glb", //from https://www.cgtrader.com/items/6171207/download-page
+    "public/shrubbery/Tree+1.glb", // https://www.cgtrader.com/items/4485902/download-page
+    "public/shrubbery/Rock001_LOD2.glb" // from https://www.cgtrader.com/items/3975005/download-page
 ];
 
 const CHUNKS = 8; // world is split into CHUNKS x CHUNKS cells so off-screen shrubs get frustum-culled
