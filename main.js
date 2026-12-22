@@ -3,12 +3,23 @@ import * as THREE from 'three';
 import { loadCarModel, isWheelMesh } from './car.js';
 import { loadShrubbery, getVariants } from './shrubbery.js';
 import { Noise } from './noise.js';
-import { drawSpeedometer, drawMiniMap } from './hud.js';
+import { drawSpeedometer, drawMiniMap, marchingSquares } from './hud.js';
 import { xScale, yScale, zScale } from './config.js';
+import { music } from './music.js';
 
 
-const width = window.innerWidth;
-const height = window.innerHeight;
+const searchParams = new URLSearchParams(window.location.search);
+const seed=searchParams.get('seed') ? Number(searchParams.get('seed')) : Math.floor(Math.random() * 10000);
+const shrubSeed=searchParams.get('shrubSeed') ? Number(searchParams.get('shrubSeed')) : Math.floor(Math.random() * 10000);
+
+searchParams.set('seed', seed);
+searchParams.set('shrubSeed', shrubSeed);
+if (window.location.search !== '?' + searchParams.toString()) {
+    location.search = searchParams.toString(); // update the URL so the user can bookmark it
+}
+
+window.width = window.innerWidth;
+window.height = window.innerHeight;
 
 let wheelMeshes = null; // found once, after the model loads
 let wheelBoxes = null;  // reused every frame instead of allocating new Box3s
@@ -31,16 +42,16 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x7EC0EE);
 scene.fog = new THREE.Fog(0x7EC0EE, 1400, 2600); // hides the edge of the loaded terrain, which can be 2560 away
 
-const camera = new THREE.PerspectiveCamera(45, width / height, 1, 20000);
+const camera = new THREE.PerspectiveCamera(45, window.width / window.height, 1, 20000);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // 3x displays are very costly
-renderer.setSize(width, height);
+renderer.setSize(window.width, window.height);
 document.body.appendChild(renderer.domElement);
 
-const noise = new Noise(Math.random() * 1000);
+const noise = new Noise(seed);
 
-const shrubbery = new Noise(Math.random() * 1000); // separate seed for shrubbery placement
+const shrubbery = new Noise(shrubSeed); // separate seed for shrubbery placement
 
 // Lights
 const sun = new THREE.DirectionalLight(0xFCD440, 2.5);
@@ -222,8 +233,8 @@ let car = null; // looked up once; getObjectByName walks the whole scene
 
 
 const hudCanvas = document.createElement('canvas');
-hudCanvas.width = width;
-hudCanvas.height = height;
+hudCanvas.width = window.width;
+hudCanvas.height = window.height;
 hudCanvas.style = 'position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1000;';
 const hudCtx = hudCanvas.getContext('2d');
 
@@ -232,9 +243,87 @@ let distanceTraveled = 0;
 
 document.body.appendChild(hudCanvas);
 
+let t = 0;
+const audioCtx = new AudioContext();
+const volumeControl = audioCtx.createGain();
+volumeControl.gain.setValueAtTime(0.1, audioCtx.currentTime);
+volumeControl.connect(audioCtx.destination);
+const noteSamples = [
+    [57, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_57_A.wav', import.meta.url)],
+    [60, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_60_C.wav', import.meta.url)],
+    [62, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_62_D.wav', import.meta.url)],
+    [64, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_64_E.wav', import.meta.url)],
+    [67, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_67_G.wav', import.meta.url)],
+    [69, new URL('./assets/Cherry NAF CG Samples/CG_BHAm_69_a.wav', import.meta.url)],
+    [72, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_72_C.wav', import.meta.url)],
+    [74, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_74_D.wav', import.meta.url)],
+    [76, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_76_E.wav', import.meta.url)],
+    [79, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_79_G.wav', import.meta.url)],
+    [81, new URL('./assets/Cherry NAF CG Samples/CG_SPAm_81_a.wav', import.meta.url)],
+];
+let loadedSamples = null;
+let requestedMidi = null;
+let activeVoice = null;
+
+const samplesReady = Promise.all(noteSamples.map(async ([midi, url]) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Failed to load audio sample ${url.pathname}: ${response.status}`);
+    const buffer = await audioCtx.decodeAudioData(await response.arrayBuffer());
+    return { midi, buffer };
+}));
+samplesReady.then((samples) => {
+    loadedSamples = samples;
+    if (audioCtx.state === 'running' && requestedMidi !== null) playSample(requestedMidi);
+}).catch((error) => console.error('Unable to load audio samples:', error));
+
+function playSample(midi) {
+    if (!loadedSamples || audioCtx.state !== 'running' || activeVoice?.midi === midi) return;
+
+    const sample = loadedSamples.reduce((closest, candidate) =>
+        Math.abs(candidate.midi - midi) < Math.abs(closest.midi - midi) ? candidate : closest
+    );
+    const now = audioCtx.currentTime;
+    const source = audioCtx.createBufferSource();
+    const gain = audioCtx.createGain();
+    const voice = { midi, source, gain };
+
+    source.buffer = sample.buffer;
+    source.playbackRate.setValueAtTime(2 ** ((midi - sample.midi) / 12), now);
+    source.connect(gain);
+    gain.connect(volumeControl);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.4, now + 0.015);
+    source.onended = () => {
+        source.disconnect();
+        gain.disconnect();
+        if (activeVoice === voice) activeVoice = null;
+    };
+
+    if (activeVoice) {
+        activeVoice.gain.gain.cancelScheduledValues(now);
+        activeVoice.gain.gain.setValueAtTime(activeVoice.gain.gain.value, now);
+        activeVoice.gain.gain.linearRampToValueAtTime(0, now + 0.03);
+        activeVoice.source.stop(now + 0.03);
+    }
+
+    activeVoice = voice;
+    source.start(now);
+}
+
+function playNoteForFrequency(frequency) {
+    const midi = Math.round(69 + 12 * Math.log2(frequency / 440));
+    if (midi === requestedMidi) return;
+    requestedMidi = midi;
+    playSample(midi);
+}
+
 renderer.setAnimationLoop((timestamp) => {
     timer.update(timestamp);
     const delta = timer.getDelta();
+
+    playNoteForFrequency(music(t));
+    t += delta;
+
 
     if (!car) car = scene.getObjectByName('Car');
     if (car) {
@@ -326,3 +415,71 @@ renderer.setAnimationLoop((timestamp) => {
     
 
 });
+
+document.addEventListener('resize', () => {
+    window.width = window.innerWidth;
+    window.height = window.innerHeight;
+
+    camera.aspect = window.width / window.height;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.width, window.height);
+
+});
+
+
+
+
+
+(() => {
+    // Hide the start screen when the page loads
+    const startScreen = document.getElementById('start');
+    const minimapBg = document.getElementById('minimap_bg');
+    
+    const ctx = minimapBg.getContext('2d');
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    minimapBg.style.width = `${width}px`;
+    minimapBg.style.height = `${height}px`;
+
+    const grid = [];
+    
+
+    for (let i = -width / 2; i < width / 2; i ++) {
+        const row = [];
+        for (let j = -height / 2; j < height / 2; j ++) {
+            const x = xScale((i + 1000) * 10);
+            const y = yScale(j * 10);
+            const h = zScale(noise.noise(x, y));
+            const color = noise.color(x, y, h);
+            ctx.fillStyle = `rgb(${Math.floor(color.r * 255)}, ${Math.floor(color.g * 255)}, ${Math.floor(color.b * 255)})`;
+            ctx.fillRect(i + width / 2, j + height / 2, 1, 1);
+            row.push(h);
+        }
+        grid.push(row);
+    }
+
+    const lines = marchingSquares(grid, Array.from({ length: 25 }, (_, i) => 300 + i * 50));
+    const indexToX = (i) => (i - width / 2);
+    const indexToY = (j) => (j - height / 2);
+    for (const line of lines) {
+        ctx.beginPath();
+        ctx.moveTo(indexToX(line[0][0]) + width / 2, indexToY(line[0][1]) + height / 2);
+        for (let i = 1; i < line.length; i++) {
+            ctx.lineTo(indexToX(line[i][0]) + width / 2, indexToY(line[i][1]) + height / 2);
+        }
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    
+    const hideStartScreen = (e) => {
+        audioCtx.resume().then(() => {
+            if (requestedMidi !== null) playSample(requestedMidi);
+        }).catch((error) => console.error('Unable to start audio:', error));
+        startScreen.style.display = 'none';
+        minimapBg.style.display = 'none';
+    }
+    document.getElementById('start_button').addEventListener('click', hideStartScreen);
+
+})();

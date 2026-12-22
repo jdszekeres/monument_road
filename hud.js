@@ -223,4 +223,4 @@ function drawMiniMap(hudCanvas, hudCtx, carPos, heading, noise, distance) {
     const heightTextWidth = hudCtx.measureText(heightText).width;
     hudCtx.fillText(heightText, centerX - heightTextWidth / 2, centerY + 50);
 }
-export { drawSpeedometer, drawMiniMap };
+export { drawSpeedometer, drawMiniMap, marchingSquares };

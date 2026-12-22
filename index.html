@@ -2,14 +2,148 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Monument Road</title>
+
+    <link rel="icon" href="assets/logox512.png" type="image/png" sizes="512x512">
+
+   
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,100..900;1,100..900&family=Overpass:wght@600;900&display=swap">
+
     <style>
       body { margin: 0; }
+
+      #start {
+        font-family: 'Overpass', 'Montserrat', sans-serif;
+        font-weight: 600;
+        font-size: max(15px, calc(1.22 * min(1vw, 1.9vh)));
+        line-height: 1.2;
+        z-index: 10000;
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        top: 0;
+        left: 0;
+        background-color: rgb(0, 0, 0);
+        color: white;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 0.5em;
+        user-select: none;
+      }
+      #minimap_bg {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: -1;
+      }
+
+      /* Signs: painted panel with an inset border, like the real ones */
+      #start .sign {
+        box-sizing: border-box;
+        width: 38em;
+        max-width: calc(100vw - 24px);
+        background: #4b2614;
+        border-radius: 0.9em;
+        box-shadow: inset 0 0 0 0.3em #4b2614, inset 0 0 0 0.5em white, 0 0.3em 1.2em rgb(42 21 9 / 0.45);
+      }
+
+      #start .title {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1.8em;
+        padding: 1.7em;
+      }
+      #start .title img {
+        width: 10.5em;
+        height: 10.5em;
+        border-radius: 0.5em;
+      }
+      #start h1 {
+        margin: 0;
+        font-weight: 900;
+        font-size: 4.45em;
+        line-height: 0.98;
+        letter-spacing: -0.03em;
+        padding-top: 0.08em;   /* Overpass sits a little high */
+      }
+      #start h1 span { display: block; }
+
+      #start .controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 1.3em 2em;
+      }
+      #start .control { display: flex; align-items: center; gap: 0.8em; }
+      #start p { margin: 0; }
+      #start .keys { display: grid; grid-template-columns: repeat(3, 2em); gap: 0.25em; }
+      #start .keys kbd { padding-inline: 0; }
+      #start .keys kbd:first-child { grid-column: 2; }
+      #start .keys kbd:nth-child(2) { grid-column: 1; }
+      #start kbd {
+        box-sizing: border-box;
+        height: 2em;
+        min-width: 2em;
+        padding: 0.12em 0.7em 0;
+        display: grid;
+        place-items: center;
+        font: inherit;
+        line-height: 1;
+        color: brown;
+        background: white;
+        border-radius: 0.3em;
+        box-shadow: 0 0.18em 0 #c08f62;
+      }
+
+      #start .go {
+
+        color: brown;
+        padding: 0.85em 1em 0.7em;
+        font-weight: 900;
+        font-size: 1.6em;
+        width: 23.75em;        /* 38em at the base size */
+        border-radius: 0.56em;
+        text-align: center;
+      }
+
+
     </style>
   </head>
   <body>
+
+    <div id="start">
+      <canvas id="minimap_bg"></canvas>
+
+      <div class="sign title">
+        <img src="assets/logox512.png" width="128" height="128" alt="">
+        <h1><span>Monument</span> <span>Road</span></h1>
+      </div>
+
+      <div class="sign controls">
+        <div class="control">
+          <div class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+          <p>or arrow keys<br>to drive</p>
+        </div>
+        <div class="control">
+          <kbd>Shift</kbd>
+          <p>for turbo</p>
+        </div>
+      </div>
+
+      <p class="sign go" id="start_button">Press to start</p>
+    </div>
+
     <script type="module" src="config.js"></script>
 
+    <script type="module" src="/music.js"></script>
     <script type="module" src="/noise.js"></script>
     <script type="module" src="/car.js"></script>
     <script type="module" src="/shrubbery.js"></script>

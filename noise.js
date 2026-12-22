@@ -132,7 +132,7 @@ class Noise {
             color.b *= strata;
         }
         // vary brightness slightly based on x and y to avoid uniformity
-        const variation = 1 + this._perlin(x * 3, y * 3) * 0.15 + this._perlin(x * 17, y * 17) * 0.1;
+        const variation = 1.01 + 2 * (this._perlin(x * 3, y * 3) * 0.15 + this._perlin(x * 17, y * 17) * 0.1);
         color.r = Math.min(1, color.r * variation);
         color.g = Math.min(1, color.g * variation);
         color.b = Math.min(1, color.b * variation);
