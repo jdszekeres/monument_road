@@ -199,7 +199,7 @@ updateChunks(0, 0, Infinity); // build the starting area all at once
 
 //from https://www.cgtrader.com/items/3717069/download-page
 const carStartY = groundHeight(0, 0);
-loadCarModel(scene, 'public/zarooq+sand+racer.glb', new THREE.Vector3(0, carStartY, 0), new THREE.Euler(0, 0, 0), new THREE.Vector3(1, 1, 1));
+loadCarModel(scene, '/zarooq+sand+racer.glb', new THREE.Vector3(0, carStartY, 0), new THREE.Euler(0, 0, 0), new THREE.Vector3(1, 1, 1));
 
 
 let keyPress = {};
