@@ -480,6 +480,7 @@ document.addEventListener('resize', () => {
         startScreen.style.display = 'none';
         minimapBg.style.display = 'none';
     }
+    document.getElementById('start_button').innerText = 'Press to start';
     document.getElementById('start_button').addEventListener('click', hideStartScreen);
 
 })();
